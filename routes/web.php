@@ -216,7 +216,16 @@ Route::post('/tickets/{id}/cerrar', [TicketController::class, 'cerrar'])
     ->middleware(['authcheck']);
 
 Route::post('/tickets/{id}/reabrir', [TicketController::class, 'reabrir'])
+    ->middleware(['authcheck'])
     ->name('tickets.reabrir');
+
+Route::get('/tickets/{id}/editar', [TicketController::class, 'edit'])
+    ->middleware(['authcheck'])
+    ->name('tickets.edit');
+
+Route::put('/tickets/{id}', [TicketController::class, 'update'])
+    ->middleware(['authcheck'])
+    ->name('tickets.update');
 
 
 /*

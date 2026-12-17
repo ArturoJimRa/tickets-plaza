@@ -580,6 +580,156 @@ class TicketController extends Controller
     }
 
 
+    // ==========================================
+    // EDICIÓN DEL TICKET POR SU CREADOR
+    // Solo el creador y solo si NO está cerrado
+    // ==========================================
+    private function obtenerTicketEditable($id)
+    {
+        $ticket = DB::table('tickets')
+            ->leftJoin('estados_ticket', 'tickets.estado_ticket_id', '=', 'estados_ticket.id')
+            ->select(
+                'tickets.*',
+                DB::raw("COALESCE(estados_ticket.nombre, 'Abierto') as estado")
+            )
+            ->where('tickets.id', $id)
+            ->first();
+
+        if (!$ticket) {
+            abort(404);
+        }
+
+        if ($ticket->usuario_id != session('usuario_id')) {
+            abort(403, 'Solo quien creó el ticket puede editarlo.');
+        }
+
+        return $ticket;
+    }
+
+    public function edit($id)
+    {
+        $ticket = $this->obtenerTicketEditable($id);
+
+        if ($ticket->estado === 'Cerrado') {
+            return redirect()
+                ->route('tickets.show', $id)
+                ->with('error', 'Este ticket está cerrado y ya no se puede editar.');
+        }
+
+        $categorias = DB::table('categorias_ticket')
+            ->where('rol_destino_id', $ticket->rol_destino_id)
+            ->select('id', 'nombre')
+            ->orderBy('nombre')
+            ->get();
+
+        $subcategorias = DB::table('subcategorias_ticket')
+            ->where('categoria_id', $ticket->categoria_id)
+            ->select('id', 'nombre')
+            ->orderBy('nombre')
+            ->get();
+
+        return view('tickets.edit', compact('ticket', 'categorias', 'subcategorias'));
+    }
+
+    public function update(Request $request, $id)
+    {
+        $ticket = $this->obtenerTicketEditable($id);
+
+        // Se valida otra vez en el servidor: aunque alguien tenga el
+        // formulario abierto o mande la petición a mano, si el ticket
+        // ya se cerró no se guarda nada.
+        if ($ticket->estado === 'Cerrado') {
+            return redirect()
+                ->route('tickets.show', $id)
+                ->with('error', 'Este ticket se cerró y ya no se puede editar.');
+        }
+
+        $request->validate([
+            'titulo'          => 'required|string|max:255',
+            'descripcion'     => 'required|string',
+            'categoria_id'    => 'required|exists:categorias_ticket,id',
+            'subcategoria_id' => 'nullable|exists:subcategorias_ticket,id',
+        ]);
+
+        // La categoría debe pertenecer a la misma área del ticket
+        $categoriaValida = DB::table('categorias_ticket')
+            ->where('id', $request->categoria_id)
+            ->where('rol_destino_id', $ticket->rol_destino_id)
+            ->exists();
+
+        if (!$categoriaValida) {
+            return back()->withInput()->with('error', 'La categoría no corresponde al área del ticket.');
+        }
+
+        // La subcategoría (si viene) debe pertenecer a la categoría
+        if ($request->filled('subcategoria_id')) {
+            $subValida = DB::table('subcategorias_ticket')
+                ->where('id', $request->subcategoria_id)
+                ->where('categoria_id', $request->categoria_id)
+                ->exists();
+
+            if (!$subValida) {
+                return back()->withInput()->with('error', 'La subcategoría no corresponde a la categoría.');
+            }
+        }
+
+        // Detectar qué cambió para dejar registro
+        $cambios = [];
+        if ($ticket->titulo !== $request->titulo) {
+            $cambios[] = 'título';
+        }
+        if ($ticket->descripcion !== $request->descripcion) {
+            $cambios[] = 'descripción';
+        }
+        if ($ticket->categoria_id != $request->categoria_id) {
+            $cambios[] = 'categoría';
+        }
+        if ($ticket->subcategoria_id != $request->subcategoria_id) {
+            $cambios[] = 'subcategoría';
+        }
+
+        if (empty($cambios)) {
+            return redirect()
+                ->route('tickets.show', $id)
+                ->with('success', 'No hubo cambios en el ticket.');
+        }
+
+        DB::table('tickets')
+            ->where('id', $id)
+            ->update([
+                'titulo'          => $request->titulo,
+                'descripcion'     => $request->descripcion,
+                'categoria_id'    => $request->categoria_id,
+                'subcategoria_id' => $request->subcategoria_id ?: null,
+            ]);
+
+        // Registro en el historial del ticket
+        DB::table('respuestas_ticket')->insert([
+            'ticket_id'  => $id,
+            'usuario_id' => session('usuario_id'),
+            'mensaje'    => '✏️ El solicitante editó el ticket (' . implode(', ', $cambios) . ').',
+            'fecha'      => now(),
+            'estado'     => 'activo'
+        ]);
+
+        // Avisar al responsable asignado, si lo hay
+        if ($ticket->asignado_a) {
+            DB::table('notificaciones')->insert([
+                'usuario_id' => $ticket->asignado_a,
+                'titulo'     => '✏️ Ticket editado',
+                'mensaje'    => 'El solicitante editó el ticket ' .
+                    ($ticket->folio ?? '#' . $ticket->id) . ' (' . implode(', ', $cambios) . ')',
+                'leida'      => 0,
+                'created_at' => now()
+            ]);
+        }
+
+        return redirect()
+            ->route('tickets.show', $id)
+            ->with('success', 'Ticket actualizado correctamente.');
+    }
+
+
     public function cerrar($id)
     {
         abort(404);

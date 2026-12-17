@@ -13,9 +13,22 @@
         🎫 Ticket: <span class="text-primary">{{ $ticket->folio ?? '#'.$ticket->id }}</span>
     </h4>
 
-    <a href="/tickets" class="btn btn-outline-secondary btn-sm">
-        ⬅ Volver
-    </a>
+    <div class="d-flex gap-2">
+        {{-- Solo el creador puede editar, y solo si el ticket no está cerrado --}}
+        @if(
+            $ticket->estado !== 'Cerrado'
+            &&
+            session('usuario_id') == $ticket->usuario_id
+        )
+            <a href="{{ route('tickets.edit', $ticket->id) }}" class="btn btn-outline-primary btn-sm">
+                ✏️ Editar
+            </a>
+        @endif
+
+        <a href="/tickets" class="btn btn-outline-secondary btn-sm">
+            ⬅ Volver
+        </a>
+    </div>
 
 </div>
 
