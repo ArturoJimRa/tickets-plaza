@@ -91,7 +91,7 @@
 
         <p>
             <strong>Descripción:</strong><br>
-            {{ $ticket->descripcion }}
+            {!! \App\Support\Texto::enlazar($ticket->descripcion) !!}
         </p>
 
         <div class="row">
@@ -229,7 +229,7 @@
                     <strong>{{ $r->nombre }}</strong>
 
                     <p class="mb-1">
-                        {{ $r->mensaje }}
+                        {!! \App\Support\Texto::enlazar($r->mensaje) !!}
                     </p>
 
                     <small class="text-muted">
